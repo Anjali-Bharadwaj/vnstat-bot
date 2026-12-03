@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thor Control Panel</title>
+  <script src="https://telegram.org"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--tg-theme-bg-color, #18181b);
+      color: var(--tg-theme-text-color, #f4f4f5);
+      margin: 0;
+      padding: 20px;
+    }
+    .card {
+      background-color: var(--tg-theme-secondary-bg-color, #27272a);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px 0; font-size: 18px; }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .stat-row:last-child { border-bottom: none; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+    .live { background: #16a34a; color: #fff; }
+    .stopped { background: #dc2626; color: #fff; }
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-start { background-color: #2563eb; color: white; }
+    .btn-stop { background-color: #dc2626; color: white; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .error { color: #f87171; font-size: 13px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>📶 Wi-Fi / FUP Usage</h2>
+    <div class="stat-row">
+      <span>Today's Usage</span>
+      <strong id="daily">Loading...</strong>
+    </div>
+    <div class="stat-row">
+      <span>Monthly Usage</span>
+      <strong id="monthly">Loading...</strong>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>🎥 Device Streaming</h2>
+    <div class="stat-row">
+      <span>Current Status</span>
+      <span id="statusBadge" class="badge stopped">CHECKING</span>
+    </div>
+    <button id="toggleBtn" class="btn-start" onclick="toggleStream()" disabled>Please wait...</button>
+    <div id="errorMsg" class="error"></div>
+  </div>
+
+  <script>
+    // PASTE YOUR BACKEND HTTPS URL HERE (NO TRAILING SLASH)
+    const API_BASE = "https://YOUR_CLOUDFLARE_TUNNEL_://trycloudflare.com";
+
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+
+    let isStreaming = false;
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Init-Data": tg.initData
+    };
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch(`${API_BASE}/api/status`, { headers });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+
+        document.getElementById("daily").innerText = `${data.daily_gb} / ${data.daily_fup} GB`;
+        document.getElementById("monthly").innerText = `${data.monthly_gb} / ${data.monthly_fup} GB`;
+
+        isStreaming = data.streaming;
+        updateUI();
+        document.getElementById("errorMsg").innerText = "";
+      } catch (err) {
+        document.getElementById("errorMsg").innerText = "Connection error: " + err.message;
+      }
+    }
+
+    function updateUI() {
+      const badge = document.getElementById("statusBadge");
+      const btn = document.getElementById("toggleBtn");
+      btn.disabled = false;
+
+      if (isStreaming) {
+        badge.innerText = "LIVE";
+        badge.className = "badge live";
+        btn.innerText = "Disable Streaming";
+        btn.className = "btn-stop";
+      } else {
+        badge.innerText = "STOPPED";
+        badge.className = "badge stopped";
+        btn.innerText = "Enable Streaming";
+        btn.className = "btn-start";
+      }
+    }
+
+    async function toggleStream() {
+      const btn = document.getElementById("toggleBtn");
+      btn.disabled = true;
+      btn.innerText = "Updating device...";
+
+      try {
+        const res = await fetch(`${API_BASE}/api/stream`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ enable: !isStreaming })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        isStreaming = data.streaming;
+        updateUI();
+      } catch (err) {
+        document.getElementById("errorMsg").innerText = "Failed to toggle: " + err.message;
+        btn.disabled = false;
+      }
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 10000); // Auto-refresh every 10 seconds
+  </script>
+</body>
+</html>
